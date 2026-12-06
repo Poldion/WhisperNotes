@@ -17,8 +17,9 @@ from .campaigns import CampaignError, CampaignStore
 from .config import Settings, get_settings
 from .hooks import Hooks
 from .jobs import JobError, JobManager
+from .people import PeopleError
 from .ollama import OllamaClient
-from .routes import auth, campaigns, discord, health, jobs, openai
+from .routes import auth, campaigns, discord, health, jobs, openai, people
 from .routes import settings as settings_routes
 from .runtime_settings import RuntimeSettings
 from .whisper_manager import WhisperError, WhisperManager
@@ -65,7 +66,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(AudioError)
     @app.exception_handler(JobError)
     @app.exception_handler(CampaignError)
-    async def handle_error(request: Request, exc: WhisperError | AudioError | JobError | CampaignError):
+    @app.exception_handler(PeopleError)
+    async def handle_error(request: Request,
+                           exc: WhisperError | AudioError | JobError | CampaignError | PeopleError):
         # Fehlerformat wie bei der OpenAI-API, damit Clients die Meldung anzeigen können.
         return JSONResponse(status_code=exc.status_code,
                             content={"error": {"message": exc.message, "type": type(exc).__name__}})
@@ -76,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(jobs.router)
     app.include_router(campaigns.router)
     app.include_router(discord.router)
+    app.include_router(people.router)
     app.include_router(settings_routes.router)
 
     @app.get("/", include_in_schema=False)

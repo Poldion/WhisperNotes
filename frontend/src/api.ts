@@ -121,10 +121,30 @@ export interface SpeakerInfo {
     /** Vorschlag aus den Stimmprofilen der Kampagne */
     suggested?: string
     similarity?: number
+    /** Discord-Aufnahme: Anzeigename in Discord und hinterlegter echter Name */
+    discord_name?: string
+    known_name?: string
   }[]
   players: (Player & { display: string })[]
   purity: number | null
   audio_available: boolean
+  /** Discord-Aufnahme: Namen lassen sich für künftige Aufnahmen merken */
+  can_remember: boolean
+}
+
+/** Person aus Discord-Aufnahmen: Discord-User-ID → echter Name */
+export interface Person {
+  discord_id: string
+  name: string
+  nicknames: string[]
+  discord_name: string
+  last_seen: string | null
+}
+
+export interface ApplyPeopleResult {
+  renamed: number
+  summaries_queued: number
+  skipped_running: number
 }
 
 export interface UploadOptions {
@@ -208,8 +228,15 @@ export const fetchWhisperModels = () =>
   request<{ models: WhisperModel[] }>('/api/whisper/models').then((r) => r.models)
 
 export const fetchSpeakers = (id: string) => request<SpeakerInfo>(`/api/jobs/${id}/speakers`)
-export const saveSpeakers = (id: string, names: Record<string, string>, summarize: boolean) =>
-  request<Job>(`/api/jobs/${id}/speakers`, json('PUT', { names, summarize }))
+export const saveSpeakers = (id: string, names: Record<string, string>, summarize: boolean, remember = false) =>
+  request<Job>(`/api/jobs/${id}/speakers`, json('PUT', { names, summarize, remember }))
+
+export const fetchPeople = () => request<Person[]>('/api/people')
+export const savePerson = (discordId: string, name: string, nicknames: string[]) =>
+  request<Person>(`/api/people/${discordId}`, json('PUT', { name, nicknames }))
+export const deletePerson = (discordId: string) => request<void>(`/api/people/${discordId}`, { method: 'DELETE' })
+export const applyPeople = (summarize: boolean) =>
+  request<ApplyPeopleResult>('/api/people/apply', json('POST', { summarize }))
 export const audioUrl = (id: string) => `/api/jobs/${id}/audio`
 export const clipUrl = (id: string, start: number, end: number) =>
   `/api/jobs/${id}/clip?start=${start.toFixed(2)}&end=${end.toFixed(2)}`

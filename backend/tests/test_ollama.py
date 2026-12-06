@@ -111,8 +111,11 @@ def test_calendar_context_precomputes_weekdays():
 
     text = calendar_context(datetime(2026, 9, 30, 2, 13))
     assert "Aufnahme am Mi, 30.09.2026, 02:13 Uhr" in text
-    assert "- Do, 01.10.2026 (morgen)" in text
-    assert "- Fr, 02.10.2026 (übermorgen)" in text
+    assert "- Do, 01.10.2026 (morgen, kommender Donnerstag)" in text
+    assert "- Di, 27.10.2026" in text  # Planungen Wochen voraus („am 27.“) brauchen den Monat
+    assert "- Fr, 02.10.2026 (übermorgen, kommender Freitag)" in text
+    assert "- Mi, 07.10.2026 (kommender Mittwoch)" in text
+    assert "kommender" not in text.split("- Do, 08.10.2026")[1]  # nur die nächsten sieben Tage
     assert "unbekannt" in calendar_context(None)
 
 
@@ -130,7 +133,8 @@ async def test_summary_prompt_contains_calendar(settings):
     client, calls = client_with(settings)
     await client.summarize("Übermorgen um 13 Uhr Zahnarzt.", "m", recorded_at=datetime(2026, 9, 30, 2, 13))
     body = calls[0].content.decode()
-    assert "Fr, 02.10.2026 (übermorgen)" in body
+    assert "Fr, 02.10.2026 (übermorgen, kommender Freitag)" in body
+    assert "Aufgenommen am Mi, 30.09.2026 um 02:13 Uhr" in body
     assert "## Termine" in body
 
 
@@ -228,6 +232,86 @@ async def test_chat_disables_thinking_and_limits_answers(settings):
     await client.summarize("Kurzes Gespräch.", "gemma4:26b")
     assert bodies[0]["think"] is False
     assert bodies[0]["options"]["num_predict"] == 2 * settings.ollama_reduce_output_tokens
-    settings.ollama_think = True
+    settings.ollama_think = "on"
     await client.chat("m", "s", "u")
     assert bodies[-1]["think"] is True and "num_predict" not in bodies[-1]["options"]
+    settings.ollama_think = "high"
+    await client.chat("m", "s", "u", max_tokens=100)
+    assert bodies[-1]["think"] == "high"
+    assert bodies[-1]["options"]["num_predict"] == 100 + settings.ollama_think_extra_tokens
+
+
+async def test_thinking_raises_timeout(settings):
+    timeouts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    settings.ollama_timeout = 600
+    settings.ollama_think_timeout_factor = 3
+    client = OllamaClient(settings, transport=httpx.MockTransport(handler))
+    settings.ollama_think = "off"
+    await client.chat("m", "s", "u")
+    settings.ollama_think = "medium"
+    await client.chat("m", "s", "u")
+    assert timeouts == [600, 1800]
+
+
+async def test_empty_answer_with_thinking_retries_without(settings):
+    import json
+
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        content = "" if body["think"] else "- Ergebnis"
+        return httpx.Response(200, json={"message": {"content": content}, "done_reason": "length"})
+
+    settings.ollama_think = "on"
+    client = OllamaClient(settings, transport=httpx.MockTransport(handler))
+    assert await client.chat("m", "s", "u", max_tokens=100) == "- Ergebnis"
+    assert [b["think"] for b in bodies] == [True, False]
+    assert bodies[1]["options"]["num_predict"] == 100
+
+
+def test_think_setting_accepts_old_bool_values(settings):
+    from app.config import Settings
+    from app.runtime_settings import RuntimeSettings
+
+    assert Settings(ollama_think=True).ollama_think == "on"
+    assert Settings(ollama_think="false").ollama_think == "off"
+    rs = RuntimeSettings(settings)
+    rs.update({"ollama_think": True})
+    assert settings.ollama_think == "on"
+    rs.update({"ollama_think": "low"})
+    assert settings.ollama_think == "low"
+
+
+async def test_verify_pass_corrects_summary_and_keeps_draft_on_garbage(settings):
+    import json
+
+    draft = "## Zusammenfassung\nX\n\n## Termine\n- **So, 06.12.2026** – Kino"
+    fixed = "## Zusammenfassung\nX\n\n## Termine\nKeine"
+    answers = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/api/chat":
+            return httpx.Response(404)
+        user = json.loads(request.content)["messages"][1]["content"]
+        answers.append(user)
+        content = draft if "# Entwurf" not in user else answers_for_verify.pop(0)
+        return httpx.Response(200, json={"message": {"content": content}})
+
+    answers_for_verify = [f"```markdown\n{fixed}\n```", "Sieht gut aus."]
+    settings.summary_verify = True
+    client = OllamaClient(settings, transport=httpx.MockTransport(handler))
+    assert await client.summarize("Morgen Kino.", "m") == fixed
+    assert "# Entwurf" in answers[-1] and draft in answers[-1]
+    assert answers[-1].startswith(answers[0].split("# Aufgabe")[0])  # gleiches Material vorn → Prompt-Cache
+    assert await client.summarize("Morgen Kino.", "m") == draft  # unbrauchbare Prüfung → Entwurf bleibt
+    settings.summary_verify = False
+    calls = len(answers)
+    await client.summarize("Morgen Kino.", "m")
+    assert len(answers) == calls + 1

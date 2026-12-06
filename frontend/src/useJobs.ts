@@ -112,8 +112,8 @@ export function useJobs() {
     watch(job)
   }
 
-  const assignSpeakers = async (id: string, names: Record<string, string>, summarize: boolean) => {
-    const job = await saveSpeakers(id, names, summarize)
+  const assignSpeakers = async (id: string, names: Record<string, string>, summarize: boolean, remember = false) => {
+    const job = await saveSpeakers(id, names, summarize, remember)
     upsert(job)
     watch(job)
   }

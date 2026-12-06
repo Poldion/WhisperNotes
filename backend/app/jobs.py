@@ -28,6 +28,7 @@ from .multitrack import (PCM_RATE, Manifest, Piece, build_pieces, clip_spans, ma
                          safe_track_name)
 from .i18n import tr
 from .ollama import OllamaClient, OllamaError, profile_prompts
+from .people import PeopleStore
 from .prompts import LANGUAGES, Prompts, prompts_for, template
 from .speakers import (Utterance, assign_speakers, build_utterances, consolidate_sentences, group_for_display,
                        drop_hallucinations, join_words, merge_speaker_tracks, merge_timed_chunks, segments_from_whisper,
@@ -134,6 +135,7 @@ class Job:
     discord_channel_id: str | None = None  # hierhin postet der Bot die fertige Zusammenfassung
     discord_posted_at: str | None = None
     speakers: dict[str, str] = field(default_factory=dict)  # "1" → "Max (DM)"
+    speaker_ids: dict[str, str] = field(default_factory=dict)  # Mehrspur: "1" → Discord-User-ID
     extra_docs: list[str] = field(default_factory=list)  # zusätzliche Dokumente, z. B. ["players", "lore"]
     speakers_auto: bool = False  # Sprecher über die Stimmprofile der Kampagne erkannt (ohne Rückfrage)
     # --- BasaltNotes ---
@@ -169,6 +171,7 @@ class JobManager:
         self.ollama = ollama
         self.campaigns = campaigns or CampaignStore(settings.data_dir / "campaigns")
         self.voices = VoiceStore(settings.data_dir / "voices")  # Stimmprofile je Kampagne
+        self.people = PeopleStore(settings.data_dir / "people.json")  # Discord-ID → echter Name
         self.basalt = basalt or BasaltClient(settings)
         self._basalt_task: asyncio.Task | None = None
         self.jobs: dict[str, Job] = {}
@@ -212,6 +215,24 @@ class JobManager:
                 job.audio_bytes = source.stat().st_size  # Jobs aus älteren Versionen
             self.jobs[job.id] = job
         self.enforce_audio_quota()
+        self._seed_people()
+
+    def _seed_people(self) -> None:
+        """Teilnehmende aus vorhandenen Discord-Aufnahmen in die Personenliste übernehmen (nur neue IDs) –
+        damit sich auch Aufnahmen von vor der Personenliste zuordnen lassen."""
+        found: dict[str, tuple[str, str]] = {}  # ID → (Zeitpunkt, Discord-Name), jeweils der neueste
+        for job in self.jobs.values():
+            if not job.multitrack:
+                continue
+            try:
+                manifest = Manifest.model_validate_json((self.job_dir(job.id) / "manifest.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for sp in manifest.speakers:
+                if self.people.get(sp.id) is None and (sp.id not in found or found[sp.id][0] < job.created_at):
+                    found[sp.id] = (job.created_at, sp.name)
+        if found:
+            self.people.add_known([(i, name, when) for i, (when, name) in found.items()])
 
     def start(self) -> None:
         self._worker = asyncio.create_task(self._worker_loop(), name="batch-worker")
@@ -411,6 +432,7 @@ class JobManager:
                   duration_seconds=round(manifest.duration_s, 1), discord_channel_id=discord_channel_id or None,
                   recorded_at=started.isoformat(timespec="seconds") if started else None)
         self.jobs[job_id] = job
+        self.people.seen([(sp.id, sp.name) for sp in manifest.speakers])  # neue Personen erscheinen in der Liste
         await self._update(job)
         if self.enforce_audio_quota(keep=job_id):
             await self._notify()
@@ -473,8 +495,13 @@ class JobManager:
                 typical = None
         overview = speaker_overview(self._load_utterances(job), typical=typical)
         suggestions = {label: (display, score) for label, display, score in self._voice_matches(job)}
+        ids = self._speaker_ids(job)
         for item in overview:
             item["name"] = job.speakers.get(item["id"], "")
+            person = self.people.get(ids.get(item["id"], ""))
+            if person:  # Discord-Aufnahme: wer ist das in Discord?
+                item["discord_name"] = person.discord_name
+                item["known_name"] = person.name
             if item["id"] in suggestions:  # Vorschlag aus den Stimmprofilen der Kampagne
                 item["suggested"], item["similarity"] = suggestions[item["id"]]
         players = []
@@ -486,9 +513,74 @@ class JobManager:
                 pass
         source_exists = (self.job_dir(job.id) / job.source_file).is_file()
         return {"speakers": overview, "players": players, "purity": job.speaker_purity,
-                "audio_available": source_exists and not job.audio_deleted and not job.multitrack}
+                "audio_available": source_exists and not job.audio_deleted and not job.multitrack,
+                "can_remember": bool(ids)}
 
-    async def set_speakers(self, job_id: str, mapping: dict[str, str], summarize: bool = True) -> Job:
+    def _speaker_ids(self, job: Job) -> dict[str, str]:
+        """Nummer → Discord-ID einer Mehrspur-Aufnahme. Ältere Aufnahmen haben das Feld noch nicht: dann über
+        die Namen aus manifest.json zuordnen (bzw. bei unveränderten Nummern über die Reihenfolge)."""
+        if job.speaker_ids or not job.multitrack:
+            return dict(job.speaker_ids)
+        try:
+            manifest = Manifest.model_validate_json((self.job_dir(job.id) / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        by_name = {sp.name: sp.id for sp in manifest.speakers}
+        ids = {label: by_name[name] for label, name in job.speakers.items() if name in by_name}
+        if not ids and len(job.speakers) == len(manifest.speakers):
+            ids = {label: sp.id for label, sp in zip(sorted(job.speakers, key=int), manifest.speakers)}
+        return ids
+
+    def _remember_names(self, job: Job) -> None:
+        """Umbenennungen einer Discord-Aufnahme als echte Namen der Personen übernehmen."""
+        for label, discord_id in self._speaker_ids(job).items():
+            name = job.speakers.get(label, "").strip()
+            person = self.people.get(discord_id)
+            if name and (person is None or name != person.discord_name or person.name):
+                self.people.update(discord_id, name=name)
+
+    async def apply_people(self, summarize: bool = False) -> dict:
+        """Hinterlegte Namen auf vorhandene Discord-Aufnahmen übertragen: Transkripte umbenennen, auf Wunsch
+        neu zusammenfassen. Laufende Jobs werden übersprungen."""
+        renamed, queued, skipped = 0, 0, 0
+        for job in list(self.jobs.values()):
+            if not (job.multitrack and job.has_speakers):
+                continue
+            if job.status not in TERMINAL:
+                skipped += 1
+                continue
+            ids = self._speaker_ids(job)
+            names = {label: self.people.name_for(ids[label], name) if label in ids else name
+                     for label, name in job.speakers.items()}
+            if names == job.speakers and job.speaker_ids == ids:
+                continue
+            changed = names != job.speakers
+            job.speakers, job.speaker_ids = names, ids
+            if changed:
+                self._write_speaker_transcript(job, self._load_utterances(job))
+                renamed += 1
+            await self._update(job)
+            if changed and summarize and job.has_summary:
+                await self.resummarize(job.id)
+                queued += 1
+        return {"renamed": renamed, "summaries_queued": queued, "skipped_running": skipped}
+
+    def _participants_context(self, job: Job) -> str:
+        """Wer ist wer – damit das LLM Spitznamen im Gespräch der richtigen Person zuordnet."""
+        lines = []
+        for label, discord_id in sorted(self._speaker_ids(job).items(), key=lambda kv: int(kv[0])):
+            person = self.people.get(discord_id)
+            name = job.speaker_name(label)
+            extra = []
+            if person and person.discord_name and person.discord_name != name:
+                extra.append(self._prompts.participant_discord.format(name=person.discord_name))
+            if person and person.nicknames:
+                extra.append(self._prompts.participant_nicknames.format(names=", ".join(person.nicknames)))
+            lines.append(f"- {name}" + (f" ({'; '.join(extra)})" if extra else ""))
+        return f"{self._prompts.participants_header}\n" + "\n".join(lines) if lines else ""
+
+    async def set_speakers(self, job_id: str, mapping: dict[str, str], summarize: bool = True,
+                           remember: bool = False) -> Job:
         job = self.get(job_id)
         if job.status not in TERMINAL:
             raise JobError(409, "Der Job wird gerade verarbeitet.")
@@ -500,6 +592,8 @@ class JobManager:
         job.speakers_auto = False
         self._write_speaker_transcript(job, utterances)
         self._learn_voices(job)  # Korrekturen ersetzen, was diese Session vorher zu den Profilen beigetragen hat
+        if remember:  # Discord-Aufnahme: Namen für künftige Aufnahmen in der Personenliste merken
+            self._remember_names(job)
         if summarize:
             return await self.resummarize(job_id)
         if job.status == JobStatus.AWAITING_SPEAKERS:
@@ -842,7 +936,8 @@ class JobManager:
                            message=self._t("Transkribiere {n} Spuren", n=len(plans)))
 
         # Namen der Anwesenden verbessern die Schreibweise; dazu ggf. Begriffe aus dem Job
-        prompt = self._whisper_prompt(job, extra_terms=[sp.name for sp in manifest.speakers])
+        ids = [sp.id for sp in manifest.speakers]
+        prompt = self._whisper_prompt(job, extra_terms=[sp.name for sp in manifest.speakers] + self.people.terms(ids))
         per_track: list[list] = [[] for _ in manifest.speakers]
         done = 0
         async with self.whisper.session():
@@ -865,7 +960,13 @@ class JobManager:
         utterances, labels = merge_speaker_tracks(per_track)
         (job_dir / "utterances.json").write_text(
             json.dumps([u.to_dict() for u in utterances], ensure_ascii=False), encoding="utf-8")
-        job.speakers = {label: manifest.speakers[idx].name for idx, label in labels.items()}
+        # Namen: hinterlegter echter Name > bisherige Umbenennung dieses Jobs (z. B. vor dem Neu-Transkribieren)
+        # > Discord-Name. Die Nummern können sich beim Neu-Transkribieren ändern, die Discord-IDs nicht.
+        previous = {self._speaker_ids(job).get(label): name for label, name in job.speakers.items()}
+        job.speaker_ids = {label: manifest.speakers[idx].id for idx, label in labels.items()}
+        job.speakers = {label: self.people.name_for(manifest.speakers[idx].id,
+                                                    previous.get(manifest.speakers[idx].id) or manifest.speakers[idx].name)
+                        for idx, label in labels.items()}
         job.has_speakers = True
         job.speaker_count = len(labels)
         self._write_speaker_transcript(job, utterances)
@@ -1000,6 +1101,9 @@ class JobManager:
                 context = f"{context}\n\n{wiki}" if context else wiki
         elif job.has_speakers:
             context = p.speakers_hint
+            participants = self._participants_context(job) if job.multitrack else ""
+            if participants:
+                context = f"{context}\n\n{participants}"
         base_map, base_reduce = profile_prompts(self.settings, profile)
         reducers = [("summary", "Recap" if job.kind == "dnd" else "Gesamtzusammenfassung", base_reduce)]
         players = self._recap_players(job)

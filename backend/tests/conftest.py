@@ -35,6 +35,7 @@ def settings(tmp_path, monkeypatch) -> Settings:
         data_dir=tmp_path / "data",
         frontend_dist=tmp_path / "no-frontend",
         ollama_url="http://127.0.0.1:1",  # absichtlich nicht erreichbar
+        summary_verify=False,  # Prüfdurchgang eigens getestet; sonst zählen Tests einen Aufruf mehr
         vad_enabled=False,  # Test-WAVs sind Stille – VAD hat eigene Tests (test_vad.py)
     )
 

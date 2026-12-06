@@ -96,6 +96,7 @@ async def resummarize(jobs: Jobs, job_id: str):
 class SpeakerMapping(BaseModel):
     names: dict[str, str]
     summarize: bool = True
+    remember: bool = False  # Discord-Aufnahme: Namen für künftige Aufnahmen merken
 
 
 @router.get("/{job_id}/speakers")
@@ -105,7 +106,7 @@ async def get_speakers(jobs: Jobs, job_id: str):
 
 @router.put("/{job_id}/speakers")
 async def put_speakers(jobs: Jobs, job_id: str, body: SpeakerMapping):
-    return (await jobs.set_speakers(job_id, body.names, body.summarize)).to_dict()
+    return (await jobs.set_speakers(job_id, body.names, body.summarize, body.remember)).to_dict()
 
 
 @router.get("/{job_id}/clip")

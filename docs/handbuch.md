@@ -60,8 +60,8 @@ Ergebnisse der Dashboard-Jobs liegen unter `<Datenordner>/jobs/<id>/`.
 
 ## Datenordner
 
-Aufnahmen, Transkripte, Kampagnen, Stimmprofile und die im Dashboard geänderten Einstellungen (`settings.json`)
-liegen im Datenordner `DATA_DIR`. Standard:
+Aufnahmen, Transkripte, Kampagnen, Stimmprofile, die Personenliste für Discord (`people.json`) und die im Dashboard
+geänderten Einstellungen (`settings.json`) liegen im Datenordner `DATA_DIR`. Standard:
 
 | System | Ort |
 |---|---|
@@ -138,6 +138,13 @@ Einrichtung:
    Zugangsschutz `WHISPERNOTES_API_KEY`) eintragen,
    dann `bash deploy/setup_mac.sh` – der Bot läuft danach als LaunchAgent
    `com.whispernotes.discord` (Log: `~/Library/Logs/whispernotes/discord-bot.log`).
+
+**Echte Namen statt Discord-Namen:** Wer in einer Aufnahme spricht, erscheint unter *Einstellungen → Personen
+(Discord)*. Dort einen echten Namen (und optional Spitznamen, z. B. „Maxi, Mäxchen“) eintragen – oder bei einer
+Discord-Aufnahme *Sprecher benennen* nutzen und *Namen für künftige Discord-Aufnahmen merken* angehakt lassen. Ab dann
+steht im Transkript der echte Name, Whisper bekommt Name und Spitznamen ins Glossar, und die Zusammenfassung erfährt,
+wer wer ist. *Auf vorhandene Discord-Aufnahmen anwenden* benennt ältere Transkripte um (auf Wunsch mit neuer
+Zusammenfassung). Zugeordnet wird über die Discord-User-ID, ein geänderter Discord-Name stört also nicht.
 
 Aufgenommen wird unter Discords Ende-zu-Ende-Verschlüsselung (DAVE, Pflicht seit März 2026) mit
 `@discordjs/voice`; `npm run probe` (`/testaufnahme`) prüft das bei Problemen isoliert.

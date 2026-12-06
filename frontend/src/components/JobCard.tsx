@@ -133,8 +133,8 @@ export default function JobCard({ job, api }: { job: Job; api: JobsApi }) {
       {showSpeakers && (
         <SpeakerPanel
           job={job}
-          onSave={async (names, summarize) => {
-            await api.assignSpeakers(job.id, names, summarize)
+          onSave={async (names, summarize, remember) => {
+            await api.assignSpeakers(job.id, names, summarize, remember)
             setShowSpeakers(false)
           }}
           onSkip={

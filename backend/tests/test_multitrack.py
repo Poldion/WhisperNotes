@@ -267,3 +267,123 @@ def test_pieces_split_at_contribution_boundaries_and_handle_pre_skip():
     parts = build_pieces(long, b"\x00\x00" * 16000 * 10, max_seconds=4.0)
     starts = [p.segments[0].real_start for p in parts]
     assert len(parts) == 3 and starts[0] == pytest.approx(1.0) and starts[1] == pytest.approx(4.6)
+
+
+# Discord-IDs wie echte Snowflakes, damit sie in die Personenliste kommen
+PEOPLE_MANIFEST = {**MANIFEST, "speakers": [
+    {**MANIFEST["speakers"][0], "id": "100000000000000001", "name": "nightowl"},
+    {**MANIFEST["speakers"][1], "id": "100000000000000002", "name": "pixelfox"},
+]}
+
+
+@pytest.mark.anyio
+async def test_people_names_from_discord_ids(settings, fake_tracks):
+    prompts = []
+    whisper = WhisperManager(settings)
+    original = whisper.transcribe_verbose
+
+    async def spy(*args, **kwargs):
+        prompts.append(kwargs.get("prompt"))
+        return await original(*args, **kwargs)
+
+    whisper.transcribe_verbose = spy
+    manager = JobManager(settings, whisper, ollama_client(settings))
+    manager.load()
+    manager.start()
+    try:
+        # 1. Aufnahme: noch niemand zugeordnet → Discord-Namen, beide stehen danach in der Personenliste
+        job = await manager.create_multitrack(json.dumps(PEOPLE_MANIFEST), [track("alice.ogg"), track("bob.ogg")])
+        assert {p.discord_name for p in manager.people.list()} == {"nightowl", "pixelfox"}
+        async for _ in manager.watch(job.id):
+            pass
+        assert job.speakers == {"1": "nightowl", "2": "pixelfox"}
+        assert job.speaker_ids == {"1": "100000000000000001", "2": "100000000000000002"}
+
+        # „Sprecher benennen“ mit „merken“: Anna wird als echter Name hinterlegt, Discord-Name bleibt unberührt
+        await manager.set_speakers(job.id, {"1": "Anna", "2": "pixelfox"}, summarize=False, remember=True)
+        anna = manager.people.get("100000000000000001")
+        assert anna.name == "Anna" and anna.discord_name == "nightowl"
+        assert manager.people.get("100000000000000002").name == ""  # unverändert gelassen → nichts gemerkt
+        manager.people.update("100000000000000002", name="Ben", nicknames="Benny, Benji")
+
+        # Vorhandene Aufnahmen übernehmen
+        result = await manager.apply_people(summarize=False)
+        assert result["renamed"] == 1 and job.speakers == {"1": "Anna", "2": "Ben"}
+        assert "Ben:" in manager.transcript_path(job, "md").read_text(encoding="utf-8")
+
+        # Zusammenfassung: Teilnehmende mit Discord-Namen und Spitznamen
+        context = manager._participants_context(job)
+        assert "- Ben (in Discord „pixelfox“; wird auch Benny, Benji genannt)" in context
+        assert "- Anna (in Discord „nightowl“)" in context
+
+        # 2. Aufnahme: echte Namen direkt im Transkript, Name und Spitznamen im Whisper-Glossar
+        prompts.clear()
+        job2 = await manager.create_multitrack(json.dumps(PEOPLE_MANIFEST), [track("alice.ogg"), track("bob.ogg")])
+        async for _ in manager.watch(job2.id):
+            pass
+        assert job2.speakers == {"1": "Anna", "2": "Ben"}
+        assert prompts and all("Ben" in p and "Benji" in p and "Anna" in p for p in prompts)
+
+        # Neu transkribieren behält Umbenennungen, die nicht gemerkt wurden
+        await manager.set_speakers(job2.id, {"1": "Annabel", "2": "Ben"}, summarize=False)
+        manager.people.update("100000000000000001", name="")
+        await manager.retranscribe(job2.id)
+        async for _ in manager.watch(job2.id):
+            pass
+        assert job2.speakers["1"] == "Annabel"
+    finally:
+        await manager.aclose()
+        await whisper.aclose()
+
+
+def test_people_store_roundtrip(tmp_path):
+    from app.people import PeopleError, PeopleStore
+
+    store = PeopleStore(tmp_path / "people.json")
+    store.seen([("123456789", "maxplays"), ("kein-discord", "X")])
+    store.update("123456789", name="Max", nicknames=["Maxi", "maxi", " Mäxchen ", ""])
+    again = PeopleStore(tmp_path / "people.json")
+    person = again.get("123456789")
+    assert person.name == "Max" and person.nicknames == ["Maxi", "Mäxchen"] and person.discord_name == "maxplays"
+    assert again.get("kein-discord") is None
+    assert again.terms(["123456789"]) == ["Max", "Maxi", "Mäxchen"]
+    with pytest.raises(PeopleError):
+        again.update("../x", name="y")
+    again.delete("123456789")
+    assert PeopleStore(tmp_path / "people.json").list() == []
+
+
+def test_people_api(settings):
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/people").json() == []
+        r = client.put("/api/people/123456789", json={"name": "Max", "nicknames": ["Maxi"]})
+        assert r.status_code == 200 and r.json()["name"] == "Max"
+        assert client.get("/api/people").json()[0]["nicknames"] == ["Maxi"]
+        assert client.put("/api/people/abc", json={"name": "x"}).status_code == 400
+        assert client.post("/api/people/apply", json={}).json()["renamed"] == 0
+        assert client.delete("/api/people/123456789").status_code == 204
+        assert client.delete("/api/people/123456789").status_code == 404
+
+
+@pytest.mark.anyio
+async def test_people_seeded_from_existing_discord_recordings(settings, fake_tracks):
+    whisper = WhisperManager(settings)
+    manager = JobManager(settings, whisper, ollama_client(settings))
+    manager.load()
+    manager.start()
+    try:
+        job = await manager.create_multitrack(json.dumps(PEOPLE_MANIFEST), [track("alice.ogg"), track("bob.ogg")])
+        async for _ in manager.watch(job.id):
+            pass
+    finally:
+        await manager.aclose()
+    (settings.data_dir / "people.json").unlink()  # Stand wie vor der Personenliste
+    fresh = JobManager(settings, whisper, ollama_client(settings))
+    fresh.load()
+    assert {p.discord_name for p in fresh.people.list()} == {"nightowl", "pixelfox"}
+    # alte Aufnahme ohne speaker_ids: Zuordnung über die Namen aus manifest.json
+    fresh.jobs[job.id].speaker_ids = {}
+    fresh.people.update("100000000000000002", name="Ben")
+    assert (await fresh.apply_people())["renamed"] == 1
+    assert fresh.jobs[job.id].speakers == {"1": "nightowl", "2": "Ben"}
+    await whisper.aclose()

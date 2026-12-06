@@ -227,4 +227,24 @@ export const EN: Record<string, string> = {
   'Wert aus der Konfiguration: {value}': "Configured value: {value}",
   'Zurücksetzen': "Reset",
   'gilt {when}': "applies {when}",
+  // Personen (Discord)
+  'Personen (Discord)': "People (Discord)",
+  'Wer in einer Discord-Aufnahme spricht, erscheint hier. Mit einem echten Namen steht dieser künftig im Transkript; Name und Spitznamen helfen Whisper bei der Schreibweise und der Zusammenfassung bei der Zuordnung.':
+    "Everyone who speaks in a Discord recording appears here. With a real name set, it is used in future transcripts; the name and nicknames help Whisper with spelling and the summary with telling people apart.",
+  'Lade Personen …': "Loading people …",
+  'Noch niemand – die Liste füllt sich mit der ersten Discord-Aufnahme.': "Nobody yet – the list fills up with the first Discord recording.",
+  'Echter Name': "Real name",
+  'Spitznamen, durch Komma getrennt': "Nicknames, comma-separated",
+  'neu': "new",
+  'Discord-ID {id}': "Discord ID {id}",
+  '„{name}“ gespeichert': "\"{name}\" saved",
+  '„{name}“ aus der Liste entfernen? Bei der nächsten Aufnahme mit dieser Person erscheint wieder der Discord-Name.':
+    "Remove \"{name}\" from the list? The next recording with this person will show the Discord name again.",
+  'Zusammenfassungen neu erstellen': "Recreate summaries",
+  'Auf vorhandene Discord-Aufnahmen anwenden': "Apply to existing Discord recordings",
+  '{n} Aufnahme(n) umbenannt': "{n} recording(s) renamed",
+  '{n} Zusammenfassung(en) werden neu erstellt': "{n} summary(ies) being recreated",
+  '{n} laufende übersprungen': "{n} running skipped",
+  'Discord: {name}': "Discord: {name}",
+  'Namen für künftige Discord-Aufnahmen merken': "Remember names for future Discord recordings",
 }

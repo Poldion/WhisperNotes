@@ -175,10 +175,26 @@ EN.update({
     "Kontextgröße": "Context size",
     "leer = automatisch (Ollama bzw. Proxy)": "empty = automatic (Ollama or proxy)",
     "Zeitlimit je Aufruf": "Time limit per call",
-    "Nachdenken erlauben (Thinking)": "Allow thinking",
-    "Bei Denk-Modellen wie gemma4 oder qwen3. Aus = deutlich schneller; an kann gründlicher sein, aber bei langen "
-    "Sessions sehr lange dauern.": "For thinking models like gemma4 or qwen3. Off = much faster; on can be more "
-                                   "thorough but takes very long for long sessions.",
+    "Gilt je Abschnitt; mit Nachdenken automatisch länger (siehe Faktor)":
+        "Applies per section; automatically longer with thinking (see factor)",
+    "Nachdenken (Thinking)": "Thinking",
+    "Bei Denk-Modellen wie gemma4, qwen3 oder gpt-oss. Aus = deutlich schneller; an kann gründlicher sein, aber bei "
+    "langen Sessions sehr lange dauern. Stufen kennen nur manche Modelle (z. B. gpt-oss).":
+        "For thinking models like gemma4, qwen3 or gpt-oss. Off = much faster; on can be more thorough but takes "
+        "very long for long sessions. Only some models know levels (e.g. gpt-oss).",
+    "aus": "off",
+    "an": "on",
+    "an – Stufe niedrig": "on – level low",
+    "an – Stufe mittel": "on – level medium",
+    "an – Stufe hoch": "on – level high",
+    "Zeitlimit-Faktor beim Nachdenken": "Time limit factor when thinking",
+    "Mit Nachdenken gilt je Aufruf das Zeitlimit mal diesem Faktor; die Antwort darf zusätzlich länger werden.":
+        "With thinking, each call gets the time limit times this factor; the answer may also be longer.",
+    "Zusammenfassung nachprüfen": "Verify summary",
+    "Zweiter Durchgang: Termine, Entscheidungen und Aufgaben werden gegen das Gespräch geprüft, Unbelegtes "
+    "korrigiert. Dauert einen Aufruf länger.": "Second pass: appointments, decisions and tasks are checked against "
+                                              "the conversation, unsupported ones corrected. Takes one call longer.",
+    "Prüfe Zusammenfassung": "Verifying summary",
     "Recap je Spielercharakter": "Recap per player character",
     "Welt & Lore für den DM": "World & lore for the DM",
     "Vorlagen": "Templates",

@@ -14,6 +14,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
+def think_mode(value):
+    """Frühere Ja/Nein-Werte von OLLAMA_THINK (true/false, 1/0) auf die Auswahl abbilden."""
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, str) and value.strip().lower() in ("true", "1", "yes", "ja", "false", "0", "no", "nein", ""):
+        return "on" if value.strip().lower() in ("true", "1", "yes", "ja") else "off"
+    return value.strip().lower() if isinstance(value, str) else value
+
+
 def default_data_dir() -> Path:
     """Datenordner, wenn DATA_DIR nicht gesetzt ist. Ältere Installationen hatten ihn in backend/data –
     existiert der, bleibt er in Gebrauch. Sonst der übliche Ort fürs Betriebssystem."""
@@ -127,8 +136,18 @@ class Settings(BaseSettings):
     # (der Proxy erzwingt ohnehin num_ctx; abweichende Werte würden sonst ein Neuladen auslösen).
     ollama_num_ctx: int | None = None
     ollama_timeout: float = 900.0
-    # Denk-Modus von Modellen wie gemma4/qwen3: für Zusammenfassungen unnötig, verlängert sie stark
-    ollama_think: bool = False
+    # Denk-Modus von Modellen wie gemma4/qwen3/gpt-oss: off = aus, on = an, low/medium/high = an mit Stufe
+    # (Stufen kennen nur manche Modelle, z. B. gpt-oss). Für Zusammenfassungen meist unnötig, verlängert sie stark.
+    ollama_think: Literal["off", "on", "low", "medium", "high"] = "off"
+    # Beim Nachdenken gilt je Aufruf (= je Abschnitt) ollama_timeout × dieser Faktor ...
+    ollama_think_timeout_factor: float = 3.0
+    # ... und die Antwort darf um so viele Tokens länger sein (Ollama zählt die Denk-Tokens zu num_predict).
+    ollama_think_extra_tokens: int = 8192
+
+    @field_validator("ollama_think", mode="before")
+    @classmethod
+    def _think_from_bool(cls, value):
+        return think_mode(value)
     # Die Kontextgröße wird vor jeder Zusammenfassung ermittelt (OLLAMA_NUM_CTX > /api/ps > Proxy /admin/state >
     # dieser Wert) und alle Schritte daran angepasst: Abschnittsgröße (Map), Verdichten und Reduce.
     ollama_default_num_ctx: int = 4096  # Ollama-Standard, falls nichts ermittelbar ist
@@ -138,6 +157,9 @@ class Settings(BaseSettings):
     # DnD-Sessions: zusätzlich ein Recap je Spielercharakter und eine Lore-Übersicht für den DM
     # (je ein weiterer LLM-Aufruf auf denselben Notizen)
     dnd_player_recaps: bool = True
+    # Zweiter Durchgang: Termine, Entscheidungen und Aufgaben der Zusammenfassung gegen das Transkript prüfen.
+    # Standard aus: Mit gemma4 (26B A4B) hat er im Test eher neue Fehler eingebaut als alte behoben.
+    summary_verify: bool = False
     # Stimmprofile je Kampagne: Sprecher ohne Rückfrage zuordnen, wenn alle Spielenden ein Profil haben
     # und jede Stimme mindestens so ähnlich ist (Kosinus, CAM++). Höher = vorsichtiger.
     voice_auto_assign: bool = True

@@ -5,7 +5,7 @@ import { formatDuration } from './JobCard'
 
 interface Props {
   job: Job
-  onSave: (names: Record<string, string>, summarize: boolean) => Promise<void>
+  onSave: (names: Record<string, string>, summarize: boolean, remember: boolean) => Promise<void>
   onSkip?: () => Promise<void>
   onClose: () => void
 }
@@ -20,6 +20,7 @@ export default function SpeakerPanel({ job, onSave, onSkip, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [playing, setPlaying] = useState<string | null>(null)
+  const [remember, setRemember] = useState(true)
   const audio = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
@@ -57,7 +58,7 @@ export default function SpeakerPanel({ job, onSave, onSkip, onClose }: Props) {
     setBusy(true)
     setError(null)
     try {
-      await onSave(names, summarize)
+      await onSave(names, summarize, !!info?.can_remember && remember)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -95,7 +96,7 @@ export default function SpeakerPanel({ job, onSave, onSkip, onClose }: Props) {
           {t('Die Hörproben sind die für jede Stimme typischsten Stellen, ohne Überlappung mit anderen Sprechern.')}
         </p>
       )}
-      {info && !info.audio_available && (
+      {info && !info.audio_available && !job.multitrack && (
         <p className="warn-text">{t('Die Audiodatei wurde bereits gelöscht – Hörproben sind nicht verfügbar.')}</p>
       )}
 
@@ -104,7 +105,11 @@ export default function SpeakerPanel({ job, onSave, onSkip, onClose }: Props) {
         return (
           <div key={speaker.id} className="speaker-row">
             <div className="speaker-label">
-              <strong>{t('Stimme {id}', { id: speaker.id })}</strong>
+              <strong>
+                {speaker.discord_name
+                  ? t('Discord: {name}', { name: speaker.discord_name })
+                  : t('Stimme {id}', { id: speaker.id })}
+              </strong>
               <span className="meta">
                 {t('{duration} Redezeit · {n} Beiträge', { duration: formatDuration(speaker.seconds), n: speaker.utterances })}
                 {speaker.suggested && speaker.similarity != null && (
@@ -160,6 +165,13 @@ export default function SpeakerPanel({ job, onSave, onSkip, onClose }: Props) {
           </div>
         )
       })}
+
+      {info?.can_remember && (
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          {t('Namen für künftige Discord-Aufnahmen merken')}
+        </label>
+      )}
 
       {info && (
         <div className="actions">

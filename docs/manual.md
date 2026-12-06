@@ -61,8 +61,8 @@ Results of dashboard jobs are stored in `<data folder>/jobs/<id>/`.
 
 ## Data folder
 
-Recordings, transcripts, campaigns, voice profiles and the settings changed in the dashboard (`settings.json`) live in
-the data folder `DATA_DIR`. Default:
+Recordings, transcripts, campaigns, voice profiles, the people list for Discord (`people.json`) and the settings changed
+in the dashboard (`settings.json`) live in the data folder `DATA_DIR`. Default:
 
 | System | Location |
 |---|---|
@@ -135,6 +135,13 @@ Setup:
    On a Mac (Node ≥ 22.12): create `discord-bot/.env` from `.env.example`, enter `DISCORD_TOKEN` (and
    `WHISPERNOTES_API_KEY` if access protection is on), then run `bash deploy/setup_mac.sh` – the bot then runs as the
    LaunchAgent `com.whispernotes.discord` (log: `~/Library/Logs/whispernotes/discord-bot.log`).
+
+**Real names instead of Discord names:** everyone who speaks in a recording appears under *Settings → People
+(Discord)*. Enter a real name (and optional nicknames, e.g. "Maxi, Max") there – or use *Name speakers* on a Discord
+recording and keep *Remember names for future Discord recordings* ticked. From then on transcripts show the real name,
+Whisper gets name and nicknames as glossary terms, and the summary is told who is who. *Apply to existing Discord
+recordings* renames older transcripts (optionally recreating their summaries). People are matched by Discord user ID,
+so a changed Discord name does not matter.
 
 Recording works with Discord's end-to-end encryption (DAVE, mandatory since March 2026) using `@discordjs/voice`;
 `npm run probe` (`/testaufnahme`) checks this in isolation if there are problems.

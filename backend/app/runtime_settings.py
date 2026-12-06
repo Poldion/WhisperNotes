@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from .config import Settings
+from .config import Settings, think_mode
 from .i18n import tr
 from .prompts import prompts_for
 
@@ -126,9 +126,19 @@ GROUPS: tuple[Group, ...] = (
               kind="select", nullable=True),
         Field("ollama_num_ctx", "Kontextgröße", "leer = automatisch (Ollama bzw. Proxy)", kind="number", min=1024,
               max=262144, step=1024, unit="Tokens", nullable=True),
-        Field("ollama_timeout", "Zeitlimit je Aufruf", kind="number", min=60, max=7200, step=60, unit="s"),
-        Field("ollama_think", "Nachdenken erlauben (Thinking)", "Bei Denk-Modellen wie gemma4 oder qwen3. Aus = "
-              "deutlich schneller; an kann gründlicher sein, aber bei langen Sessions sehr lange dauern.", kind="bool"),
+        Field("ollama_timeout", "Zeitlimit je Aufruf", "Gilt je Abschnitt; mit Nachdenken automatisch länger "
+              "(siehe Faktor)", kind="number", min=60, max=7200, step=60, unit="s"),
+        Field("ollama_think", "Nachdenken (Thinking)", "Bei Denk-Modellen wie gemma4, qwen3 oder gpt-oss. Aus = "
+              "deutlich schneller; an kann gründlicher sein, aber bei langen Sessions sehr lange dauern. Stufen "
+              "kennen nur manche Modelle (z. B. gpt-oss).", kind="select", options=(
+                  ("off", "aus"), ("on", "an"), ("low", "an – Stufe niedrig"), ("medium", "an – Stufe mittel"),
+                  ("high", "an – Stufe hoch"))),
+        Field("ollama_think_timeout_factor", "Zeitlimit-Faktor beim Nachdenken", "Mit Nachdenken gilt je Aufruf "
+              "das Zeitlimit mal diesem Faktor; die Antwort darf zusätzlich länger werden.", kind="number", min=1,
+              max=10, step=0.5, unit="×"),
+        Field("summary_verify", "Zusammenfassung nachprüfen", "Zweiter Durchgang: Termine, Entscheidungen und "
+              "Aufgaben werden gegen das Gespräch geprüft, Unbelegtes korrigiert. Dauert einen Aufruf länger.",
+              kind="bool"),
         Field("dnd_player_recaps", "Recap je Spielercharakter", kind="bool"),
         Field("dnd_lore_recap", "Welt & Lore für den DM", kind="bool"),
     )),
@@ -183,6 +193,8 @@ class RuntimeSettings:
 
     def _validate(self, key: str, value: Any) -> Any:
         spec = FIELDS[key]
+        if key == "ollama_think":
+            value = think_mode(value)  # alte settings.json: true/false
         if isinstance(value, str):
             value = value.strip()
         if value in ("", None) and (spec.nullable or spec.kind == "number"):

@@ -328,7 +328,14 @@ input[type='number'] { width: 80px; }
   padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .settings-save .error-text, .settings-save .ok-text { margin: 0 auto 0 0; }
+.person-inputs input[type='text'] { flex: 1 1 180px; }
+.people-apply {
+  display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; align-items: center;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.people-apply .error-text, .people-apply .ok-text { margin: 0 auto 0 0; }
 @media (max-width: 640px) {
-  .setting { grid-template-columns: 1fr; }
+  .setting { grid-template-columns: minmax(0, 1fr); }  /* sonst drücken lange Auswahllisten die Seite breiter */
+  .setting-control select { max-width: 100%; }
   .setting > .hint { grid-column: 1; }
 }

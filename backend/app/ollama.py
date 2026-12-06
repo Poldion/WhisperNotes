@@ -9,7 +9,7 @@ import httpx
 
 from .config import Settings
 from .i18n import tr
-from .prompts import calendar_context, prompts_for, template  # noqa: F401 (calendar_context: auch für Tests)
+from .prompts import calendar_context, prompts_for, recorded_note, template  # noqa: F401 (calendar_context: auch für Tests)
 from .textutil import split_text
 
 log = logging.getLogger("whispernotes.ollama")
@@ -207,25 +207,32 @@ class OllamaClient:
             return self.settings.ollama_fallback_model
         raise NoModelLoadedError(self.settings.language)
 
-    async def chat(self, model: str, system: str, user: str, max_tokens: int | None = None) -> str:
+    async def chat(self, model: str, system: str, user: str, max_tokens: int | None = None,
+                   think: bool | None = None) -> str:
         """Ein Chat-Aufruf. `max_tokens` begrenzt die Antwort (num_predict): Ohne Grenze kann ein Modell,
-        das sich verrennt, bis ans Ende des Kontexts schreiben und Ollama minutenlang blockieren."""
+        das sich verrennt, bis ans Ende des Kontexts schreiben und Ollama minutenlang blockieren.
+        `think=False` schaltet Thinking für diesen Aufruf ab (sonst gilt die Einstellung)."""
         s = self.settings
+        mode = "off" if think is False else s.ollama_think
+        thinking = mode != "off"
         options = {"temperature": 0.2} | ({"num_ctx": s.ollama_num_ctx} if s.ollama_num_ctx else {})
         if max_tokens:
-            options["num_predict"] = max_tokens
+            # Ollama zählt die Denk-Tokens zu num_predict – ohne Zuschlag bliebe für die Antwort kaum etwas
+            options["num_predict"] = max_tokens + (s.ollama_think_extra_tokens if thinking else 0)
+        timeout = s.ollama_timeout * (max(s.ollama_think_timeout_factor, 1.0) if thinking else 1.0)
         body = {
             "model": model,
             "stream": False,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": options,
-            # Denk-Modelle (gemma4, qwen3 …) „denken“ sonst standardmäßig – bei langem Material oft endlos
-            "think": s.ollama_think,
+            # Denk-Modelle (gemma4, qwen3 …) „denken“ sonst standardmäßig – bei langem Material oft endlos.
+            # Stufen (low/medium/high) gehen als Text an Ollama, „an“/„aus“ als true/false.
+            "think": {"off": False, "on": True}.get(mode, mode),
         }
         try:
-            resp = await self._client.post("/api/chat", json=body)
+            resp = await self._client.post("/api/chat", json=body, timeout=timeout)
         except httpx.TimeoutException as exc:
-            raise OllamaError(f"Ollama-Anfrage abgebrochen: keine Antwort nach {s.ollama_timeout:.0f} s") from exc
+            raise OllamaError(f"Ollama-Anfrage abgebrochen: keine Antwort nach {timeout:.0f} s") from exc
         except httpx.HTTPError as exc:
             raise OllamaError(f"Ollama-Anfrage fehlgeschlagen: {exc}") from exc
         if resp.status_code != 200:
@@ -234,7 +241,12 @@ class OllamaClient:
         self.last_reported_model = payload.get("model") or model
         if payload.get("done_reason") == "length":
             log.warning("Antwort von %s nach %s Tokens abgeschnitten (Grenze erreicht)", model, max_tokens)
-        return payload.get("message", {}).get("content", "").strip()
+        content = payload.get("message", {}).get("content", "").strip()
+        if not content and thinking:
+            # Das Modell hat sich im Nachdenken verloren (ganzes Budget verbraucht, keine Antwort) → ohne Thinking
+            log.warning("Leere Antwort von %s mit Thinking – wiederhole ohne Thinking", model)
+            return await self.chat(model, system, user, max_tokens, think=False)
+        return content
 
     async def summarize(self, transcript: str, model: str, progress: ProgressCallback | None = None,
                         recorded_at: datetime | None = None, profile: str = "standard",
@@ -281,7 +293,8 @@ class OllamaClient:
 
         single = len(transcript) <= reduce_chars  # passt ohne Map-Phase
         parts = [] if single else split_text(transcript, map_chars - 100)  # Platz für "Abschnitt i von n:"
-        total = len(parts) + len(systems)
+        verify = s.summary_verify and profile == "standard" and any(key == "summary" for key, _, _ in systems)
+        total = len(parts) + len(systems) + (1 if verify else 0)
 
         async def report(done: int, message: str) -> None:
             if progress:
@@ -307,6 +320,9 @@ class OllamaClient:
                                                         max_tokens=2 * s.ollama_map_output_tokens)
                                         for g in groups])
 
+        note = recorded_note(recorded_at, p) if profile == "standard" else ""
+        if note:  # Aufnahmezeitpunkt auch direkt über dem Material, nicht nur im Systemprompt
+            material = f"{note}\n\n{material}"
         results: dict[str, str] = {}
         for i, (key, label, task) in enumerate(systems):
             message = (tr(lang, "Zusammenfassung wird erstellt") if single and len(systems) == 1
@@ -314,4 +330,23 @@ class OllamaClient:
             await report(len(parts) + i, message)
             results[key] = await self.chat(model, shared_system, reduce_input(material, task),
                                            max_tokens=2 * s.ollama_reduce_output_tokens)
+        if verify:
+            await report(total - 1, tr(lang, "Prüfe Zusammenfassung"))
+            results["summary"] = await self.verify_summary(model, shared_system, material, results["summary"])
         return results
+
+    async def verify_summary(self, model: str, system: str, material: str, draft: str) -> str:
+        """Zweiter Durchgang: Termine, Entscheidungen und Aufgaben des Entwurfs gegen das Material prüfen.
+        Kleine Modelle prüfen einzelne Aussagen zuverlässiger, als sie alles in einem Rutsch richtig schreiben.
+        Gleicher Anfang wie die Reducer (Systemprompt + Material) → Ollama nutzt den Prompt-Cache.
+        Liefert das Modell nichts Brauchbares, bleibt der Entwurf."""
+        p = prompts_for(self.settings.language)
+        task = f"{p.verify_task}\n\n{p.verify_draft_header}\n\n{draft}"
+        checked = await self.chat(model, system, reduce_input(material, task),
+                                  max_tokens=2 * self.settings.ollama_reduce_output_tokens)
+        checked = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", checked.strip())
+        headings = re.findall(r"^## ", draft, flags=re.M)
+        if not checked or len(re.findall(r"^## ", checked, flags=re.M)) < len(headings):
+            log.warning("Prüfdurchgang ohne brauchbares Ergebnis – Entwurf bleibt")
+            return draft
+        return checked

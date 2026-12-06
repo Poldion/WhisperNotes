@@ -7,6 +7,7 @@ import {
   type SettingGroup,
 } from '../api'
 import { t } from '../i18n'
+import PeopleSection from './PeopleSection'
 
 type Draft = Record<string, string | boolean>
 
@@ -133,6 +134,8 @@ export default function SettingsView() {
           </section>
         )
       })}
+
+      <PeopleSection />
 
       <div className="settings-save">
         {error && <span className="error-text">{error}</span>}
