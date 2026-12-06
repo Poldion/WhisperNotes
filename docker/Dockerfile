@@ -64,11 +64,11 @@ ARG GPU
 ARG PYANNOTE
 ARG TORCH_INDEX
 
-# ffmpeg: Audio · Mesa/RADV: Vulkan-Treiber für die Radeon (Debian trixie: Mesa 25, kann RDNA 3.5)
+# fonts-dejavu-core: Unicode-Schrift für PDF-Downloads · ffmpeg: Audio · Mesa/RADV: Vulkan-Treiber für die Radeon (Debian trixie: Mesa 25, kann RDNA 3.5)
 # libstdc++-dev (nur ROCm): MIOpen übersetzt GPU-Kernel zur Laufzeit und braucht dafür die C++-Header
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ffmpeg curl ca-certificates libgomp1 libatomic1 bzip2 \
+      ffmpeg curl ca-certificates libgomp1 libatomic1 bzip2 fonts-dejavu-core \
  && if [ "$GPU" = "vulkan" ]; then apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers; fi \
  && case "$TORCH_INDEX" in *rocm*) apt-get install -y --no-install-recommends libstdc++-14-dev ;; esac \
  && rm -rf /var/lib/apt/lists/*

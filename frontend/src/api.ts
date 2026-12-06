@@ -55,6 +55,8 @@ export interface Job {
   basalt_error: string | null
   discord_channel_id: string | null
   discord_posted_at: string | null
+  /** Termine mit Datum in der Zusammenfassung (Download als .ics) */
+  appointments: number
 }
 
 export interface DiscordChannel {
@@ -253,9 +255,11 @@ export const fetchDiscordChannels = () =>
   request<{ updated_at: string | null; channels: DiscordChannel[] }>('/api/discord/channels')
 
 export const downloadUrl = {
-  transcript: (id: string, format: 'md' | 'txt') => `/api/jobs/${id}/transcript?format=${format}`,
-  summary: (id: string) => `/api/jobs/${id}/summary`,
-  document: (id: string, name: ExtraDoc) => `/api/jobs/${id}/documents/${name}`,
+  transcript: (id: string, format: 'md' | 'txt' | 'pdf') => `/api/jobs/${id}/transcript?format=${format}`,
+  summary: (id: string, format: 'md' | 'pdf' = 'md') => `/api/jobs/${id}/summary?format=${format}`,
+  calendar: (id: string) => `/api/jobs/${id}/calendar.ics`,
+  document: (id: string, name: ExtraDoc, format: 'md' | 'pdf' = 'md') =>
+    `/api/jobs/${id}/documents/${name}?format=${format}`,
 }
 
 /** Upload per XHR, weil fetch keinen Upload-Fortschritt liefert. */

@@ -11,6 +11,8 @@ EN: dict[str, str] = {
     "Zusammenfassung in Warteschlange": "Summary queued",
     "Neu transkribieren in Warteschlange": "Re-transcription queued",
     "Fertig": "Done",
+    "Aus WhisperNotes: {title}": "From WhisperNotes: {title}",
+    "Die Zusammenfassung enthält keine Termine mit Datum.": "The summary contains no appointments with a date.",
     "Fertig (ohne Zusammenfassung)": "Done (without summary)",
     "Fehler": "Error",
     "Analysiere Audiodatei": "Analysing audio file",

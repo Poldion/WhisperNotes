@@ -28,6 +28,7 @@ from .multitrack import (PCM_RATE, Manifest, Piece, build_pieces, clip_spans, ma
                          safe_track_name)
 from .i18n import tr
 from .ollama import OllamaClient, OllamaError, profile_prompts
+from .appointments import find_appointments, to_ics
 from .people import PeopleStore
 from .prompts import LANGUAGES, Prompts, prompts_for, template
 from .speakers import (Utterance, assign_speakers, build_utterances, consolidate_sentences, group_for_display,
@@ -136,6 +137,7 @@ class Job:
     discord_posted_at: str | None = None
     speakers: dict[str, str] = field(default_factory=dict)  # "1" → "Max (DM)"
     speaker_ids: dict[str, str] = field(default_factory=dict)  # Mehrspur: "1" → Discord-User-ID
+    appointments: int = 0  # Termine mit Datum in der Zusammenfassung (→ Download als .ics)
     extra_docs: list[str] = field(default_factory=list)  # zusätzliche Dokumente, z. B. ["players", "lore"]
     speakers_auto: bool = False  # Sprecher über die Stimmprofile der Kampagne erkannt (ohne Rückfrage)
     # --- BasaltNotes ---
@@ -213,9 +215,29 @@ class JobManager:
             source = meta_path.parent / job.source_file
             if not job.audio_deleted and not job.audio_bytes and source.exists():
                 job.audio_bytes = source.stat().st_size  # Jobs aus älteren Versionen
+            if job.has_summary:  # Aufnahmen aus älteren Versionen: Termine einmal zählen
+                job.appointments = len(self.appointments(job))
             self.jobs[job.id] = job
         self.enforce_audio_quota()
         self._seed_people()
+
+    def appointments(self, job: Job) -> list:
+        """Termine mit Datum aus dem Abschnitt „Termine“ der Zusammenfassung."""
+        path = self.summary_path(job)
+        try:
+            return find_appointments(path.read_text(encoding="utf-8")) if path.exists() else []
+        except OSError:
+            return []
+
+    def calendar_source(self, job: Job) -> str:
+        """Hinweis in der Terminbeschreibung, woher der Termin stammt."""
+        return self._t("Aus WhisperNotes: {title}", title=job.display_title)
+
+    def calendar_file(self, job: Job) -> bytes:
+        found = self.appointments(job)
+        if not found:
+            raise JobError(404, self._t("Die Zusammenfassung enthält keine Termine mit Datum."))
+        return to_ics(found, self.calendar_source(job), job.id)
 
     def _seed_people(self) -> None:
         """Teilnehmende aus vorhandenen Discord-Aufnahmen in die Personenliste übernehmen (nur neue IDs) –
@@ -1129,6 +1151,7 @@ class JobManager:
                 + "\n\n")
         self.summary_path(job).write_text(f"{heading}\n\n{meta}{strip_leading_title(docs['summary'])}\n",
                                           encoding="utf-8")
+        job.appointments = len(self.appointments(job))
         extra_docs = []
         if players:
             sections = [f"## {pl.character} ({pl.name})\n\n{demote_headings(strip_leading_title(docs[f'player{i}']))}"

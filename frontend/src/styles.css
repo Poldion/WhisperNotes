@@ -95,7 +95,7 @@ h1, h2, h3, p { margin: 0; }
 .section-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 32px 0 12px; }
 .empty { color: var(--muted); font-size: 0.9rem; }
 
-.job-list { display: grid; gap: 12px; }
+.job-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }  /* Karten nie breiter als der Bildschirm */
 .job {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 16px 18px; box-shadow: var(--shadow);
@@ -221,6 +221,7 @@ input[type='number'] { width: 80px; }
 .download-links a { color: var(--muted); text-decoration: none; }
 .download-links a::before { content: '↓ '; }
 .download-links a:hover { color: var(--accent); }
+.download-group { display: inline-flex; gap: 4px 12px; }
 
 .viewer-backdrop {
   position: fixed; inset: 0; z-index: 50; background: rgb(10 12 20 / 55%);

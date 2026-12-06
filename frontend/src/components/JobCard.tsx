@@ -165,8 +165,19 @@ export default function JobCard({ job, api }: { job: Job; api: JobsApi }) {
             {(job.has_summary || job.has_transcript) && (
               <span className="download-links">
                 {job.has_summary && (
-                  <a href={downloadUrl.summary(job.id)} download title={t('Zusammenfassung herunterladen')}>
-                    {isDnd ? t('Recap') : t('Zusammenfassung')} .md
+                  <>
+                    <a href={downloadUrl.summary(job.id, 'pdf')} download title={t('Zusammenfassung als PDF herunterladen')}>
+                      {isDnd ? t('Recap') : t('Zusammenfassung')} .pdf
+                    </a>
+                    <a href={downloadUrl.summary(job.id)} download title={t('Zusammenfassung herunterladen')}>
+                      .md
+                    </a>
+                  </>
+                )}
+                {job.has_summary && job.appointments > 0 && (
+                  <a href={downloadUrl.calendar(job.id)} download
+                    title={t('{n} Termin(e) als Kalenderdatei – öffnet sich in der Kalender-App', { n: job.appointments })}>
+                    {t('Termine')} .ics
                   </a>
                 )}
                 {job.basalt_status === 'done' && job.basalt_note_url && (
@@ -175,14 +186,22 @@ export default function JobCard({ job, api }: { job: Job; api: JobsApi }) {
                   </a>
                 )}
                 {(job.extra_docs ?? []).map((doc) => (
-                  <a key={doc} href={downloadUrl.document(job.id, doc)} download>
-                    {extraDocLabel(doc)} .md
-                  </a>
+                  <span key={doc} className="download-group">
+                    <a href={downloadUrl.document(job.id, doc, 'pdf')} download>
+                      {extraDocLabel(doc)} .pdf
+                    </a>
+                    <a href={downloadUrl.document(job.id, doc)} download>
+                      .md
+                    </a>
+                  </span>
                 ))}
                 {job.has_transcript && (
                   <>
+                    <a href={downloadUrl.transcript(job.id, 'pdf')} download title={t('Transkript als PDF herunterladen')}>
+                      {t('Transkript')} .pdf
+                    </a>
                     <a href={downloadUrl.transcript(job.id, 'md')} download title={t('Transkript herunterladen')}>
-                      {t('Transkript')} .md
+                      .md
                     </a>
                     <a href={downloadUrl.transcript(job.id, 'txt')} download title={t('Transkript als Text herunterladen')}>
                       .txt

@@ -3,12 +3,15 @@
 import json
 import mimetypes
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from ..jobs import EXTRA_DOCS, JobError, JobManager
+from ..pdf import markdown_to_pdf
 from .deps import get_jobs
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -139,18 +142,44 @@ async def job_events(jobs: Jobs, job_id: str):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@router.get("/{job_id}/transcript")
-async def download_transcript(jobs: Jobs, job_id: str, format: Annotated[str, Query(pattern="^(md|txt)$")] = "md"):
+async def pdf_response(path, title: str, filename: str, calendar: str | None = None,
+                       uid: str = "doc") -> Response:
+    """Markdown-Datei als PDF ausliefern (erzeugt bei jedem Abruf, dauert unter einer Sekunde). Mit `calendar`
+    bekommen die Termine eingebettete Kalenderdateien (siehe pdf.markdown_to_pdf)."""
+    data = await run_in_threadpool(markdown_to_pdf, path.read_text(encoding="utf-8"), title, calendar, uid)
+    return Response(data, media_type="application/pdf", headers=attachment(filename))
+
+
+def attachment(filename: str) -> dict[str, str]:
+    return {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+
+
+@router.get("/{job_id}/calendar.ics")
+async def download_calendar(jobs: Jobs, job_id: str):
+    """Alle Termine mit Datum aus der Zusammenfassung als Kalenderdatei."""
     job = jobs.get(job_id)
-    path = jobs.transcript_path(job, format)
+    if not job.has_summary:
+        raise JobError(404, "Zusammenfassung noch nicht verfügbar.")
+    return Response(jobs.calendar_file(job), media_type="text/calendar; charset=utf-8",
+                    headers=attachment(f"{job.stem}_termine.ics"))
+
+
+@router.get("/{job_id}/transcript")
+async def download_transcript(jobs: Jobs, job_id: str,
+                              format: Annotated[str, Query(pattern="^(md|txt|pdf)$")] = "md"):
+    job = jobs.get(job_id)
+    path = jobs.transcript_path(job, "md" if format == "pdf" else format)
     if not job.has_transcript or not path.exists():
         raise JobError(404, "Transkript noch nicht verfügbar.")
+    if format == "pdf":
+        return await pdf_response(path, job.display_title, f"{job.stem}_transkript.pdf")
     media = "text/markdown" if format == "md" else "text/plain"
     return FileResponse(path, media_type=f"{media}; charset=utf-8", filename=f"{job.stem}_transkript.{format}")
 
 
 @router.get("/{job_id}/documents/{name}")
-async def download_document(jobs: Jobs, job_id: str, name: str):
+async def download_document(jobs: Jobs, job_id: str, name: str,
+                            format: Annotated[str, Query(pattern="^(md|pdf)$")] = "md"):
     """Zusatzdokumente einer DnD-Session: "players" (Recap je Spielercharakter), "lore" (Weltwissen für den DM)."""
     job = jobs.get(job_id)
     if name not in EXTRA_DOCS or name not in job.extra_docs:
@@ -158,13 +187,18 @@ async def download_document(jobs: Jobs, job_id: str, name: str):
     path = jobs.document_path(job, name)
     if not path.exists():
         raise JobError(404, "Dokument nicht vorhanden.")
+    if format == "pdf":
+        return await pdf_response(path, job.display_title, f"{job.stem}_{path.stem}.pdf")
     return FileResponse(path, media_type="text/markdown; charset=utf-8", filename=f"{job.stem}_{path.name}")
 
 
 @router.get("/{job_id}/summary")
-async def download_summary(jobs: Jobs, job_id: str):
+async def download_summary(jobs: Jobs, job_id: str, format: Annotated[str, Query(pattern="^(md|pdf)$")] = "md"):
     job = jobs.get(job_id)
     path = jobs.summary_path(job)
     if not job.has_summary or not path.exists():
         raise JobError(404, "Zusammenfassung noch nicht verfügbar.")
+    if format == "pdf":
+        return await pdf_response(path, job.display_title, f"{job.stem}_zusammenfassung.pdf",
+                                  calendar=jobs.calendar_source(job), uid=job.id)
     return FileResponse(path, media_type="text/markdown; charset=utf-8", filename=f"{job.stem}_zusammenfassung.md")

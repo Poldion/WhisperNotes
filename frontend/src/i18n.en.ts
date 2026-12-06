@@ -247,4 +247,8 @@ export const EN: Record<string, string> = {
   '{n} laufende übersprungen': "{n} running skipped",
   'Discord: {name}': "Discord: {name}",
   'Namen für künftige Discord-Aufnahmen merken': "Remember names for future Discord recordings",
+  'Zusammenfassung als PDF herunterladen': "Download summary as PDF",
+  'Transkript als PDF herunterladen': "Download transcript as PDF",
+  'Termine': "Appointments",
+  '{n} Termin(e) als Kalenderdatei – öffnet sich in der Kalender-App': "{n} appointment(s) as a calendar file – opens in your calendar app",
 }

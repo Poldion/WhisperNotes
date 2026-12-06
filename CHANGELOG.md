@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] – 2026-12-06
+
+### Added
+
+- PDF downloads for the summary, the transcript and the extra D&D documents (player recaps, world & lore), next
+  to the Markdown downloads – easier to open on phones. Generated on the server with fpdf2 and its own layout
+  (header with document type and title, section rules, lists with hanging indents and checkboxes, tables, and a
+  transcript with a timestamp column and one colour per speaker). The Docker image adds the DejaVu font
+  (`fonts-dejavu-core`) for full Unicode. Without that font, a built-in font is used and characters outside
+  Latin-1 are replaced.
+- Appointments as calendar files: in the summary PDF, the date of every appointment in the "Appointments" section
+  is a link to an embedded `.ics` file, and all of them are attached as `termine.ics` – this works without access
+  to WhisperNotes in PDF viewers that support attachments. The dashboard additionally offers
+  "Appointments .ics" (`GET /api/jobs/{id}/calendar.ics`). Appointments with a time last one hour, without a time
+  they are all-day; appointments without a clear date are left out.
+
+### Fixed
+
+- Recording cards on the start page no longer overflow the screen width on phones.
+
 ## [0.2.0] – 2026-12-06
 
 ### Changed

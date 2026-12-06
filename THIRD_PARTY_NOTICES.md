@@ -15,6 +15,8 @@ None of them are included in the repository; they are fetched from their officia
 | [python-multipart](https://github.com/Kludex/python-multipart) | Apache-2.0 | Backend |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | Speaker detection, voice activity detection |
 | [NumPy](https://github.com/numpy/numpy) | BSD-3-Clause | Backend |
+| [fpdf2](https://github.com/py-pdf/fpdf2) | LGPL-3.0 | PDF downloads |
+| [DejaVu fonts](https://dejavu-fonts.github.io/) (Docker image, `fonts-dejavu-core`) | Bitstream Vera / free license | Font for PDF downloads |
 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) (optional) | MIT | Alternative speaker detection |
 | [PyTorch](https://github.com/pytorch/pytorch) (optional, with pyannote) | BSD-3-Clause | Alternative speaker detection |
 | [React](https://github.com/facebook/react) | MIT | Dashboard |
